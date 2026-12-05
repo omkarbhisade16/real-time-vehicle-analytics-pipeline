@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.env
+
+# DeepStream & Media files (GitHub 100MB limit avoid karnyasathi)
+*.mp4
+*.mkv
+*.avi
+*.engine
+*.onnx
+*.etlt
+*.trt
+
+# Node / React
+node_modules/
+dist/
+build/
+
+# OS / IDE
+.vscode/
+.DS_Store
+
+

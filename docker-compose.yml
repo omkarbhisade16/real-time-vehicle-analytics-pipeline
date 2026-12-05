@@ -1,0 +1,30 @@
+version: "3.8"
+
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    container_name: elansol_mediamtx
+    ports:
+      - "8554:8554"
+      - "8888:8888"
+      - "8889:8889"
+    volumes:
+      - ./mediamtx/mediamtx.yml:/mediamtx.yml
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: elansol_postgres
+    environment:
+      POSTGRES_USER: vision_user
+      POSTGRES_PASSWORD: vision_password
+      POSTGRES_DB: vehicle_analytics
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  pgdata:

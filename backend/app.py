@@ -1,6 +1,7 @@
 ﻿import os
 import shutil
 import cv2
+import imageio
 import numpy as np
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -57,20 +58,18 @@ def classify_color(crop):
 
 def get_direction_and_lane(px, py, cx, cy, frame_w):
     dx, dy = cx - px, cy - py
-    # Determine dominant movement axis (Vertical vs Horizontal road flow)
     if abs(dy) >= abs(dx):
         flow = "Incoming (Entry)" if dy > 0 else "Outgoing (Exit)"
     else:
         flow = "Eastbound (Right)" if dx > 0 else "Westbound (Left)"
 
-    # Determine highway lane (L1, L2, L3)
     if cx < frame_w / 3:
         lane = "L1"
     elif cx < (2 * frame_w) / 3:
         lane = "L2"
     else:
         lane = "L3"
-    return f"{flow} • {lane}"
+    return f"{flow} | {lane}"
 
 @app.get("/api/analytics")
 def get_analytics():
@@ -90,7 +89,7 @@ def get_analytics():
 async def upload_and_analyze(file: UploadFile = File(...)):
     input_path = os.path.join("uploads", file.filename)
     base_name = os.path.splitext(file.filename)[0]
-    output_filename = f"annotated_{base_name}.webm"
+    output_filename = f"annotated_{base_name}.mp4"
     output_path = os.path.join("uploads", output_filename)
 
     with open(input_path, "wb") as buffer:
@@ -99,7 +98,7 @@ async def upload_and_analyze(file: UploadFile = File(...)):
     cap = cv2.VideoCapture(input_path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     w, h = 960, 540
-    out = cv2.VideoWriter(output_path, cv2.VideoWriter_fourcc(*"vp80"), fps, (w, h))
+    writer = imageio.get_writer(output_path, fps=fps, codec="libx264", quality=7)
 
     LINE_Y = int(h * 0.55)
     first_pos = {}
@@ -140,10 +139,10 @@ async def upload_and_analyze(file: UploadFile = File(...)):
                 cv2.putText(frame_resized, f"VEH-{track_id} | {v_type} | {color.upper()}", (x1, max(20, y1 - 8)),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.5, box_col, 2)
 
-        out.write(frame_resized)
+        writer.append_data(cv2.cvtColor(frame_resized, cv2.COLOR_BGR2RGB))
 
     cap.release()
-    out.release()
+    writer.close()
 
     conn = get_db()
     cur = conn.cursor()

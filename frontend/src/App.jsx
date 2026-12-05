@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+ï»¿import React, { useEffect, useState } from "react";
 
 export default function App() {
   const [data, setData] = useState({ total_vehicles: 0, by_color: [], recent_events: [] });
@@ -41,6 +41,8 @@ export default function App() {
     }
   };
 
+  const isLive = status === "LIVE STREAMING";
+
   return (
     <div style={{ minHeight: "100vh", background: "#0f172a", color: "#f8fafc", fontFamily: "system-ui, sans-serif", padding: "32px" }}>
       <div style={{ maxWidth: "1100px", margin: "0 auto" }}>
@@ -48,7 +50,7 @@ export default function App() {
           <div>
             <h1 style={{ margin: 0, fontSize: "26px" }}>Real-Time Vehicle Analytics Dashboard</h1>
             <p style={{ margin: "4px 0 0", color: "#94a3b8", fontSize: "14px" }}>
-              NVIDIA DeepStream • MediaMTX • PostgreSQL {activeVideo ? `• File: ${activeVideo}` : ""}
+              NVIDIA DeepStream | MediaMTX | PostgreSQL {activeVideo ? `| File: ${activeVideo}` : ""}
             </p>
           </div>
 
@@ -67,15 +69,19 @@ export default function App() {
             </label>
 
             <span style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
               padding: "8px 14px",
               borderRadius: "999px",
               fontSize: "12px",
               fontWeight: 700,
-              background: status === "LIVE STREAMING" ? "rgba(16,185,129,0.15)" : "rgba(239,68,68,0.15)",
-              color: status === "LIVE STREAMING" ? "#34d399" : "#f87171",
-              border: `1px solid ${status === "LIVE STREAMING" ? "#10b981" : "#ef4444"}`
+              background: isLive ? "rgba(16,185,129,0.15)" : "rgba(239,68,68,0.15)",
+              color: isLive ? "#34d399" : "#f87171",
+              border: `1px solid ${isLive ? "#10b981" : "#ef4444"}`
             }}>
-              ? {status}
+              <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: isLive ? "#10b981" : "#ef4444" }} />
+              {status}
             </span>
           </div>
         </div>

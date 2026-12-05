@@ -7,6 +7,9 @@ export default function App() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [stageText, setStageText] = useState("");
   const [activeVideo, setActiveVideo] = useState("");
+  const [annotatedUrl, setAnnotatedUrl] = useState("");
+  const [colorFilter, setColorFilter] = useState("all");
+  const [typeFilter, setTypeFilter] = useState("all");
 
   const fetchAnalytics = async () => {
     try {
@@ -32,6 +35,7 @@ export default function App() {
 
     setUploading(true);
     setUploadProgress(0);
+    setAnnotatedUrl("");
     setActiveVideo(file.name);
     const totalMB = (file.size / (1024 * 1024)).toFixed(1);
     setStageText(`Uploading: 0% (0.0 / ${totalMB} MB)`);
@@ -59,6 +63,9 @@ export default function App() {
       try {
         const result = JSON.parse(xhr.responseText);
         await fetchAnalytics();
+        if (result.video_url) {
+          setAnnotatedUrl(`${result.video_url}?t=${Date.now()}`);
+        }
         setStageText(`Completed: ${result.detected_count ?? 0} vehicles detected in ${file.name}`);
       } catch {
         setStageText("Analysis complete!");
@@ -73,6 +80,32 @@ export default function App() {
     };
 
     xhr.send(formData);
+  };
+
+  const filteredEvents = data.recent_events.filter((ev) => {
+    const matchColor = colorFilter === "all" || ev.color?.toLowerCase() === colorFilter;
+    const matchType = typeFilter === "all" || ev.vehicle_type?.toLowerCase() === typeFilter;
+    return matchColor && matchType;
+  });
+
+  const downloadCSV = () => {
+    const headers = ["Event ID", "Tracker ID", "Vehicle Type", "Color", "Direction", "Timestamp"];
+    const rows = filteredEvents.map((ev) => [
+      ev.id,
+      `VEH-${ev.vehicle_id}`,
+      ev.vehicle_type,
+      ev.color,
+      ev.direction,
+      new Date(ev.detected_at).toLocaleString(),
+    ]);
+    const csvContent = [headers, ...rows].map((r) => r.join(",")).join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `vehicle_analytics_${Date.now()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   const isLive = status === "LIVE STREAMING";
@@ -137,6 +170,15 @@ export default function App() {
           </div>
         )}
 
+        {annotatedUrl && (
+          <div style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "12px", padding: "16px", marginBottom: "24px" }}>
+            <div style={{ fontSize: "13px", fontWeight: 700, color: "#38bdf8", marginBottom: "10px" }}>
+              ANNOTATED VISION OUTPUT (BOUNDING BOXES & LINE CROSSING)
+            </div>
+            <video src={annotatedUrl} controls autoPlay loop muted style={{ width: "100%", maxHeight: "420px", borderRadius: "8px", background: "#000" }} />
+          </div>
+        )}
+
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "16px", marginBottom: "28px" }}>
           <div style={{ background: "#1e293b", padding: "20px", borderRadius: "12px", border: "1px solid #334155" }}>
             <div style={{ color: "#94a3b8", fontSize: "12px", fontWeight: 700 }}>TOTAL VEHICLES COUNTED</div>
@@ -151,7 +193,48 @@ export default function App() {
         </div>
 
         <div style={{ background: "#1e293b", borderRadius: "12px", border: "1px solid #334155", overflow: "hidden" }}>
-          <div style={{ padding: "16px 20px", borderBottom: "1px solid #334155", fontWeight: 700 }}>Recent Line-Crossing Detections</div>
+          <div style={{ padding: "16px 20px", borderBottom: "1px solid #334155", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+            <div style={{ fontWeight: 700 }}>
+              Recent Line-Crossing Detections ({filteredEvents.length})
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "6px", padding: "6px 10px", fontSize: "13px" }}
+              >
+                <option value="all">All Types</option>
+                <option value="car">Car</option>
+                <option value="bus">Bus</option>
+                <option value="truck">Truck</option>
+                <option value="motorcycle">Motorcycle</option>
+              </select>
+
+              <select
+                value={colorFilter}
+                onChange={(e) => setColorFilter(e.target.value)}
+                style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "6px", padding: "6px 10px", fontSize: "13px" }}
+              >
+                <option value="all">All Colors</option>
+                <option value="silver">Silver</option>
+                <option value="blue">Blue</option>
+                <option value="white">White</option>
+                <option value="gray">Gray</option>
+                <option value="red">Red</option>
+                <option value="black">Black</option>
+                <option value="yellow">Yellow</option>
+              </select>
+
+              <button
+                onClick={downloadCSV}
+                style={{ background: "#10b981", color: "#0f172a", border: "none", borderRadius: "6px", padding: "6px 12px", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}
+              >
+                Export CSV
+              </button>
+            </div>
+          </div>
+
           <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
             <thead>
               <tr style={{ background: "#0f172a", color: "#94a3b8", fontSize: "12px" }}>
@@ -164,7 +247,7 @@ export default function App() {
               </tr>
             </thead>
             <tbody>
-              {data.recent_events.map((ev) => (
+              {filteredEvents.map((ev) => (
                 <tr key={ev.id} style={{ borderTop: "1px solid #334155", fontSize: "14px" }}>
                   <td style={{ padding: "12px 20px", color: "#94a3b8" }}>#{ev.id}</td>
                   <td style={{ padding: "12px 20px", fontWeight: 700, color: "#38bdf8" }}>VEH-{ev.vehicle_id}</td>

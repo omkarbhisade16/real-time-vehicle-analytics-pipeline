@@ -23,3 +23,10 @@ build/
 .DS_Store
 
 
+
+# Ignore uploaded videos, annotated outputs, and YOLO weights
+backend/uploads/
+*.mp4
+*.pt
+__pycache__/
+*.pyc

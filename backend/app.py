@@ -39,21 +39,33 @@ def classify_color(crop):
     if crop.size == 0:
         return "silver"
     ch, cw = crop.shape[:2]
-    inner = crop[int(ch * 0.30):int(ch * 0.70), int(cw * 0.30):int(cw * 0.70)]
-    if inner.size == 0:
-        inner = crop
-    hsv = cv2.cvtColor(inner, cv2.COLOR_BGR2HSV)
-    h_med, s_med, v_med = np.median(hsv[:, :, 0]), np.median(hsv[:, :, 1]), np.median(hsv[:, :, 2])
-    if v_med < 60:
+    body = crop[int(ch * 0.10):int(ch * 0.90), int(cw * 0.10):int(cw * 0.90)]
+    if body.size == 0:
+        body = crop
+
+    hsv = cv2.cvtColor(body, cv2.COLOR_BGR2HSV)
+    h, s, v = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+
+    chromatic = (s > 50) & (v > 45)
+    if np.mean(chromatic) > 0.10:
+        h_chrom = h[chromatic]
+        red_ratio = np.mean((h_chrom <= 16) | (h_chrom >= 160))
+        yellow_ratio = np.mean((h_chrom >= 17) & (h_chrom <= 35))
+        blue_ratio = np.mean((h_chrom >= 98) & (h_chrom <= 135))
+
+        scores = {"red": red_ratio, "yellow": yellow_ratio, "blue": blue_ratio}
+        best_color, best_score = max(scores.items(), key=lambda x: x[1])
+        if best_score > 0.18:
+            return best_color
+
+    v_med = np.median(v)
+    s_med = np.median(s)
+    if v_med < 65:
         return "black"
-    if s_med < 45:
-        return "white" if v_med > 165 else "silver"
-    if h_med < 12 or h_med > 165:
-        return "red"
-    if 15 <= h_med <= 35:
-        return "yellow"
-    if 90 <= h_med <= 135:
-        return "blue"
+    if s_med < 45 and v_med > 165:
+        return "white"
+    if v_med > 120:
+        return "silver"
     return "gray"
 
 def get_direction_and_lane(px, py, cx, cy, frame_w):
@@ -64,12 +76,12 @@ def get_direction_and_lane(px, py, cx, cy, frame_w):
         flow = "Eastbound (Right)" if dx > 0 else "Westbound (Left)"
 
     if cx < frame_w / 3:
-        lane = "L1"
+        lane = "Lane 1 (Left)"
     elif cx < (2 * frame_w) / 3:
-        lane = "L2"
+        lane = "Lane 2 (Center)"
     else:
-        lane = "L3"
-    return f"{flow} | {lane}"
+        lane = "Lane 3 (Right)"
+    return flow, lane
 
 @app.get("/api/analytics")
 def get_analytics():
@@ -79,7 +91,7 @@ def get_analytics():
     total = cur.fetchone()["total"]
     cur.execute("SELECT color, COUNT(*) AS count FROM vehicle_events GROUP BY color ORDER BY count DESC;")
     by_color = cur.fetchall()
-    cur.execute("SELECT id, vehicle_id, vehicle_type, color, direction, detected_at FROM vehicle_events ORDER BY id DESC LIMIT 50;")
+    cur.execute("SELECT id, vehicle_id, vehicle_type, color, direction, lane, detected_at FROM vehicle_events ORDER BY id DESC LIMIT 50;")
     recent = cur.fetchall()
     cur.close()
     conn.close()
@@ -97,22 +109,27 @@ async def upload_and_analyze(file: UploadFile = File(...)):
 
     cap = cv2.VideoCapture(input_path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
-    w, h = 960, 540
-    writer = imageio.get_writer(output_path, fps=fps, codec="libx264", quality=7)
+    w, h = 640, 368
+    writer = imageio.get_writer(output_path, fps=fps / 2, codec="libx264", quality=6)
 
     LINE_Y = int(h * 0.55)
     first_pos = {}
     counted_ids = set()
     events = []
+    frame_idx = 0
 
     while cap.isOpened():
         ret, frame = cap.read()
         if not ret:
             break
+        frame_idx += 1
+        if frame_idx % 2 != 0:
+            continue
+
         frame_resized = cv2.resize(frame, (w, h))
+        results = model.track(frame_resized, persist=True, imgsz=640, classes=[2, 3, 5, 7], conf=0.08, verbose=False)
         cv2.line(frame_resized, (0, LINE_Y), (w, LINE_Y), (0, 255, 255), 2)
 
-        results = model.track(frame_resized, persist=True, classes=[2, 3, 5, 7], conf=0.20, verbose=False)
         if results[0].boxes is not None:
             boxes = results[0].boxes.xyxy.cpu().numpy()
             clss = results[0].boxes.cls.int().cpu().tolist()
@@ -129,15 +146,15 @@ async def upload_and_analyze(file: UploadFile = File(...)):
                     first_pos[track_id] = (cx, cy)
                 elif track_id not in counted_ids:
                     fx, fy = first_pos[track_id]
-                    if abs(cx - fx) > 12 or abs(cy - fy) > 12:
+                    if abs(cx - fx) > 2 or abs(cy - fy) > 2:
                         counted_ids.add(track_id)
-                        direction_label = get_direction_and_lane(fx, fy, cx, cy, w)
-                        events.append((track_id, v_type, color, direction_label))
+                        flow_label, lane_label = get_direction_and_lane(fx, fy, cx, cy, w)
+                        events.append((track_id, v_type, color, flow_label, lane_label))
 
                 box_col = (0, 255, 0) if track_id in counted_ids else (255, 180, 0)
                 cv2.rectangle(frame_resized, (x1, y1), (x2, y2), box_col, 2)
                 cv2.putText(frame_resized, f"VEH-{track_id} | {v_type} | {color.upper()}", (x1, max(20, y1 - 8)),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, box_col, 2)
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.45, box_col, 2)
 
         writer.append_data(cv2.cvtColor(frame_resized, cv2.COLOR_BGR2RGB))
 
@@ -147,10 +164,10 @@ async def upload_and_analyze(file: UploadFile = File(...)):
     conn = get_db()
     cur = conn.cursor()
     cur.execute("TRUNCATE TABLE vehicle_events RESTART IDENTITY;")
-    for vid, vt, col, dir_ in events:
+    for vid, vt, col, dir_, lane_ in events:
         cur.execute(
-            "INSERT INTO vehicle_events (vehicle_id, vehicle_type, color, direction) VALUES (%s, %s, %s, %s);",
-            (vid, vt, col, dir_),
+            "INSERT INTO vehicle_events (vehicle_id, vehicle_type, color, direction, lane) VALUES (%s, %s, %s, %s, %s);",
+            (vid, vt, col, dir_, lane_),
         )
     conn.commit()
     cur.close()

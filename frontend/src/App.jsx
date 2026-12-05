@@ -10,6 +10,7 @@ export default function App() {
   const [annotatedUrl, setAnnotatedUrl] = useState("");
   const [colorFilter, setColorFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [laneFilter, setLaneFilter] = useState("all");
 
   const fetchAnalytics = async () => {
     try {
@@ -85,17 +86,19 @@ export default function App() {
   const filteredEvents = data.recent_events.filter((ev) => {
     const matchColor = colorFilter === "all" || ev.color?.toLowerCase() === colorFilter;
     const matchType = typeFilter === "all" || ev.vehicle_type?.toLowerCase() === typeFilter;
-    return matchColor && matchType;
+    const matchLane = laneFilter === "all" || ev.lane === laneFilter;
+    return matchColor && matchType && matchLane;
   });
 
   const downloadCSV = () => {
-    const headers = ["Event ID", "Tracker ID", "Vehicle Type", "Color", "Direction", "Timestamp"];
+    const headers = ["Event ID", "Tracker ID", "Vehicle Type", "Color", "Direction", "Lane", "Timestamp"];
     const rows = filteredEvents.map((ev) => [
       ev.id,
       `VEH-${ev.vehicle_id}`,
       ev.vehicle_type,
       ev.color,
       ev.direction,
+      ev.lane || "Lane 2 (Center)",
       new Date(ev.detected_at).toLocaleString(),
     ]);
     const csvContent = [headers, ...rows].map((r) => r.join(",")).join("\n");
@@ -226,6 +229,17 @@ export default function App() {
                 <option value="yellow">Yellow</option>
               </select>
 
+              <select
+                value={laneFilter}
+                onChange={(e) => setLaneFilter(e.target.value)}
+                style={{ background: "#0f172a", color: "#f8fafc", border: "1px solid #334155", borderRadius: "6px", padding: "6px 10px", fontSize: "13px" }}
+              >
+                <option value="all">All Lanes</option>
+                <option value="Lane 1 (Left)">Lane 1 (Left)</option>
+                <option value="Lane 2 (Center)">Lane 2 (Center)</option>
+                <option value="Lane 3 (Right)">Lane 3 (Right)</option>
+              </select>
+
               <button
                 onClick={downloadCSV}
                 style={{ background: "#10b981", color: "#0f172a", border: "none", borderRadius: "6px", padding: "6px 12px", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}
@@ -243,6 +257,7 @@ export default function App() {
                 <th style={{ padding: "12px 20px" }}>Type</th>
                 <th style={{ padding: "12px 20px" }}>Color</th>
                 <th style={{ padding: "12px 20px" }}>Direction</th>
+                <th style={{ padding: "12px 20px" }}>Lane</th>
                 <th style={{ padding: "12px 20px" }}>Timestamp</th>
               </tr>
             </thead>
@@ -254,6 +269,7 @@ export default function App() {
                   <td style={{ padding: "12px 20px", textTransform: "capitalize" }}>{ev.vehicle_type}</td>
                   <td style={{ padding: "12px 20px", textTransform: "capitalize" }}>{ev.color}</td>
                   <td style={{ padding: "12px 20px" }}>{ev.direction}</td>
+                  <td style={{ padding: "12px 20px", color: "#a5b4fc", fontWeight: 600 }}>{ev.lane || "Lane 2 (Center)"}</td>
                   <td style={{ padding: "12px 20px", color: "#94a3b8" }}>{new Date(ev.detected_at).toLocaleTimeString()}</td>
                 </tr>
               ))}

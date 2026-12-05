@@ -4,6 +4,8 @@ export default function App() {
   const [data, setData] = useState({ total_vehicles: 0, by_color: [], recent_events: [] });
   const [status, setStatus] = useState("Connecting...");
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [stageText, setStageText] = useState("");
   const [activeVideo, setActiveVideo] = useState("");
 
   const fetchAnalytics = async () => {
@@ -24,21 +26,53 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
-  const handleVideoUpload = async (e) => {
+  const handleVideoUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
     setUploading(true);
+    setUploadProgress(0);
     setActiveVideo(file.name);
+    const totalMB = (file.size / (1024 * 1024)).toFixed(1);
+    setStageText(`Uploading: 0% (0.0 / ${totalMB} MB)`);
+
     const formData = new FormData();
     formData.append("file", file);
-    try {
-      await fetch("http://localhost:8000/api/upload-video", { method: "POST", body: formData });
-      await fetchAnalytics();
-    } catch (err) {
-      console.error(err);
-    } finally {
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "http://localhost:8000/api/upload-video", true);
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        const pct = Math.round((event.loaded / event.total) * 100);
+        const loadedMB = (event.loaded / (1024 * 1024)).toFixed(1);
+        setUploadProgress(pct);
+        if (pct < 100) {
+          setStageText(`Uploading: ${pct}% (${loadedMB} / ${totalMB} MB)`);
+        } else {
+          setStageText("100% Uploaded — Analyzing Vehicles with YOLOv8...");
+        }
+      }
+    };
+
+    xhr.onload = async () => {
+      try {
+        const result = JSON.parse(xhr.responseText);
+        await fetchAnalytics();
+        setStageText(`Completed: ${result.detected_count ?? 0} vehicles detected in ${file.name}`);
+      } catch {
+        setStageText("Analysis complete!");
+      } finally {
+        setUploading(false);
+      }
+    };
+
+    xhr.onerror = () => {
+      setStageText("Upload failed. Check backend server.");
       setUploading(false);
-    }
+    };
+
+    xhr.send(formData);
   };
 
   const isLive = status === "LIVE STREAMING";
@@ -46,7 +80,7 @@ export default function App() {
   return (
     <div style={{ minHeight: "100vh", background: "#0f172a", color: "#f8fafc", fontFamily: "system-ui, sans-serif", padding: "32px" }}>
       <div style={{ maxWidth: "1100px", margin: "0 auto" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px", marginBottom: "28px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px", marginBottom: "20px" }}>
           <div>
             <h1 style={{ margin: 0, fontSize: "26px" }}>Real-Time Vehicle Analytics Dashboard</h1>
             <p style={{ margin: "4px 0 0", color: "#94a3b8", fontSize: "14px" }}>
@@ -64,7 +98,7 @@ export default function App() {
               fontWeight: 600,
               fontSize: "14px"
             }}>
-              {uploading ? "Analyzing Video..." : "Upload Traffic Video (.mp4)"}
+              {uploading ? (uploadProgress < 100 ? `Uploading ${uploadProgress}%...` : "Analyzing...") : "Upload Traffic Video (.mp4)"}
               <input type="file" accept="video/mp4,video/*" onChange={handleVideoUpload} disabled={uploading} style={{ display: "none" }} />
             </label>
 
@@ -85,6 +119,23 @@ export default function App() {
             </span>
           </div>
         </div>
+
+        {stageText && (
+          <div style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "10px", padding: "12px 16px", marginBottom: "24px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "13px", fontWeight: 600, color: "#e2e8f0", marginBottom: "8px" }}>
+              <span>{stageText}</span>
+              <span>{uploadProgress}%</span>
+            </div>
+            <div style={{ width: "100%", height: "8px", background: "#0f172a", borderRadius: "999px", overflow: "hidden" }}>
+              <div style={{
+                width: `${uploadProgress}%`,
+                height: "100%",
+                background: uploadProgress === 100 && !uploading ? "#10b981" : "#38bdf8",
+                transition: "width 0.2s ease"
+              }} />
+            </div>
+          </div>
+        )}
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "16px", marginBottom: "28px" }}>
           <div style={{ background: "#1e293b", padding: "20px", borderRadius: "12px", border: "1px solid #334155" }}>

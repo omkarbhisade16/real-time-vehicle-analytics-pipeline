@@ -1,4 +1,4 @@
-import os
+﻿import os
 import shutil
 import cv2
 import numpy as np
@@ -55,6 +55,23 @@ def classify_color(crop):
         return "blue"
     return "gray"
 
+def get_direction_and_lane(px, py, cx, cy, frame_w):
+    dx, dy = cx - px, cy - py
+    # Determine dominant movement axis (Vertical vs Horizontal road flow)
+    if abs(dy) >= abs(dx):
+        flow = "Incoming (Entry)" if dy > 0 else "Outgoing (Exit)"
+    else:
+        flow = "Eastbound (Right)" if dx > 0 else "Westbound (Left)"
+
+    # Determine highway lane (L1, L2, L3)
+    if cx < frame_w / 3:
+        lane = "L1"
+    elif cx < (2 * frame_w) / 3:
+        lane = "L2"
+    else:
+        lane = "L3"
+    return f"{flow} • {lane}"
+
 @app.get("/api/analytics")
 def get_analytics():
     conn = get_db()
@@ -72,7 +89,8 @@ def get_analytics():
 @app.post("/api/upload-video")
 async def upload_and_analyze(file: UploadFile = File(...)):
     input_path = os.path.join("uploads", file.filename)
-    output_filename = f"annotated_{file.filename}"
+    base_name = os.path.splitext(file.filename)[0]
+    output_filename = f"annotated_{base_name}.webm"
     output_path = os.path.join("uploads", output_filename)
 
     with open(input_path, "wb") as buffer:
@@ -81,10 +99,10 @@ async def upload_and_analyze(file: UploadFile = File(...)):
     cap = cv2.VideoCapture(input_path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     w, h = 960, 540
-    out = cv2.VideoWriter(output_path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+    out = cv2.VideoWriter(output_path, cv2.VideoWriter_fourcc(*"vp80"), fps, (w, h))
 
     LINE_Y = int(h * 0.55)
-    prev_pos = {}
+    first_pos = {}
     counted_ids = set()
     events = []
 
@@ -108,12 +126,14 @@ async def upload_and_analyze(file: UploadFile = File(...)):
                 color = classify_color(crop)
                 v_type = VEHICLE_CLASSES.get(cls_id, "car")
 
-                if track_id in prev_pos and track_id not in counted_ids:
-                    px, py = prev_pos[track_id]
-                    if abs(cx - px) > 3 or abs(cy - py) > 3:
+                if track_id not in first_pos:
+                    first_pos[track_id] = (cx, cy)
+                elif track_id not in counted_ids:
+                    fx, fy = first_pos[track_id]
+                    if abs(cx - fx) > 12 or abs(cy - fy) > 12:
                         counted_ids.add(track_id)
-                        events.append((track_id, v_type, color, "Exit"))
-                prev_pos[track_id] = (cx, cy)
+                        direction_label = get_direction_and_lane(fx, fy, cx, cy, w)
+                        events.append((track_id, v_type, color, direction_label))
 
                 box_col = (0, 255, 0) if track_id in counted_ids else (255, 180, 0)
                 cv2.rectangle(frame_resized, (x1, y1), (x2, y2), box_col, 2)
